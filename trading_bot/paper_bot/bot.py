@@ -88,7 +88,9 @@ def run_cycle(
         # 2. Paper fill.
         try:
             fn = broker.buy if order.side == "BUY" else broker.sell
-            record.update(status="filled", trade=fn(order.symbol, order.qty, price, order.reason))
+            trade = fn(order.symbol, order.qty, price, order.reason)
+            # A real broker (Alpaca) accepts the order now and fills it later; the local one fills at once.
+            record.update(status="submitted" if "alpaca_order_id" in trade else "filled", trade=trade)
         except ValueError as exc:
             record.update(status="rejected", detail=str(exc))
         results.append(record)

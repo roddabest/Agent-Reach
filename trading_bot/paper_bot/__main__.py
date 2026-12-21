@@ -27,7 +27,14 @@ def _settings(args: argparse.Namespace) -> Settings:
     return s
 
 
-def _broker(s: Settings) -> PaperBroker:
+def _broker(s: Settings, kind: str = "local"):
+    if kind == "alpaca":
+        from .alpaca import AlpacaBroker, AlpacaError
+
+        try:
+            return AlpacaBroker()
+        except AlpacaError as exc:
+            raise SystemExit(str(exc))
     return PaperBroker(s.state_path, s.starting_cash, s.commission, s.slippage_pct)
 
 
@@ -37,10 +44,12 @@ def cmd_run(args: argparse.Namespace) -> None:
     use_news = s.news_enabled and not args.no_news and not args.rules  # the rules baseline can't read news
     news_fn = (lambda sym: fetch_news(sym, s.news_limit, s.news_max_age_days)) if use_news else None
     while True:
-        broker = _broker(s)
+        broker = _broker(s, args.broker)
+        if args.broker == "alpaca" and not broker.market_open():
+            print("Market is closed: Alpaca will queue these orders and fill them at the next open.\n")
         for r in run_cycle(s, brain, broker, news_fn=news_fn):
             d = r.get("decision") or {}
-            line = f"{r['symbol']:<6} {r.get('status', ''):<9} {d.get('action', '-'):<5}"
+            line = f"{r['symbol']:<6} {r.get('status', ''):<10} {d.get('action', '-'):<5}"
             if "confidence" in d:
                 line += f" conf={d['confidence']:.2f}"
             if "headlines" in r:
@@ -60,8 +69,19 @@ def cmd_run(args: argparse.Namespace) -> None:
         time.sleep(args.interval)
 
 
-def _print_status(s: Settings, broker: PaperBroker) -> None:
+def _print_status(s: Settings, broker) -> None:
     pf = broker.portfolio
+    if hasattr(broker, "account"):  # Alpaca: the broker's own numbers are the truth
+        broker.refresh()
+        pf, a = broker.portfolio, broker.account
+        eq, last = float(a["equity"]), float(a.get("last_equity") or a["equity"])
+        print(f"\nAlpaca paper | Cash ${float(a['cash']):,.2f} | Equity ${eq:,.2f} | "
+              f"Today ${eq - last:+,.2f} ({(eq / last - 1) * 100 if last else 0:+.2f}%)")
+        if broker.open_symbols:
+            print(f"  Open orders waiting to fill: {', '.join(sorted(broker.open_symbols))}")
+        for sym, p in pf.positions.items():
+            print(f"  {sym:<6} {p.qty:>6} sh  cost {p.avg_price:>9.2f}")
+        return
     prices = {}
     for sym in pf.positions:
         try:
@@ -78,7 +98,7 @@ def _print_status(s: Settings, broker: PaperBroker) -> None:
 
 def cmd_status(args: argparse.Namespace) -> None:
     s = _settings(args)
-    _print_status(s, _broker(s))
+    _print_status(s, _broker(s, args.broker))
 
 
 def cmd_reset(args: argparse.Namespace) -> None:
@@ -167,12 +187,15 @@ def main() -> None:
     r.add_argument("--rules", action="store_true", help="use the no-AI moving-average baseline")
     r.add_argument("--model", help="Claude model id (default: claude-opus-5-5)")
     r.add_argument("--no-news", action="store_true", help="decide from prices only, without headlines")
+    r.add_argument("--broker", choices=["local", "alpaca"], default="local",
+                   help="local simulated account (default) or your Alpaca paper account")
     r.add_argument("--loop", action="store_true", help="keep running every --interval seconds")
     r.add_argument("--interval", type=int, default=24 * 3600)
     r.set_defaults(func=cmd_run)
 
     st = sub.add_parser("status", help="show cash, equity and positions")
     st.add_argument("symbols", nargs="*")
+    st.add_argument("--broker", choices=["local", "alpaca"], default="local")
     st.set_defaults(func=cmd_status)
 
     rs = sub.add_parser("reset", help="wipe the paper account")

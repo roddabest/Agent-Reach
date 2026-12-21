@@ -48,6 +48,35 @@ python -m paper_bot backtest --start 2026-01-02   # see Backtest below
 Daily bars only change once a day, so run it once per trading day, after the 4pm ET close.
 Use `--state-dir` to run the AI and the `--rules` baseline in separate accounts and compare them.
 
+## Alpaca paper account (optional)
+
+By default trades are simulated locally. With `--broker alpaca` the bot sends real orders to your
+**Alpaca paper account** instead: fake money, but real order handling, real market hours and real fills.
+
+1. Sign up at alpaca.markets (free), switch the dashboard to the **Paper** account, and generate API keys there.
+2. Set them in your shell:
+   ```bash
+   export APCA_API_KEY_ID=your-paper-key-id
+   export APCA_API_SECRET_KEY=your-paper-secret
+   ```
+3. Run:
+   ```bash
+   python -m paper_bot status --broker alpaca
+   python -m paper_bot run --broker alpaca
+   ```
+
+What to know:
+- **Paper only.** The code talks only to `paper-api.alpaca.markets`, with no setting to change it, so it can't place real-money orders.
+- **Fills happen at the next open.** Run after the close as usual; Alpaca queues the market orders and fills
+  them when the market opens, at the opening price, which can differ from the close used for sizing.
+  The bot reports these orders as `submitted`, and `status` lists orders still waiting to fill.
+- **No double orders.** A stock with an order still open at Alpaca is skipped, so running twice before the open
+  doesn't buy twice.
+- **Cash only.** Buys are sized from cash, not Alpaca's margin buying power. Positions you open by hand count toward
+  the bot's limits; short positions are ignored.
+- The account lives at Alpaca, so `reset` doesn't apply; reset the paper account from the Alpaca dashboard.
+  The backtester always uses its own simulated accounts.
+
 ## About the news input
 
 - Headlines are written by third parties, so the prompt tells Claude to treat them as information only and never to
@@ -105,4 +134,3 @@ cd trading_bot && python -m pytest tests -q
 ## Next steps
 
 - Broader news (for example Claude's web search tool) for macro events and earnings dates that Yahoo's per-ticker feed misses.
-- An Alpaca paper-account broker so orders go through a real paper API and real market hours.
