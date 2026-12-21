@@ -139,6 +139,23 @@ def cmd_backtest(args: argparse.Namespace) -> None:
     pd.DataFrame([{**t, "strategy": r.name} for r in results for t in r.trades]).to_csv(out / "backtest_trades.csv", index=False)
     print(f"Equity curves: {out / 'backtest_equity.csv'}\nTrades: {out / 'backtest_trades.csv'}")
 
+    from .report import build_report
+
+    notes = [
+        "Fills happen at each day's close plus 5 bps of slippage; overnight gaps aren't modeled.",
+        "Prices are dividend-adjusted. One stretch of history proves little: try a few date ranges.",
+    ]
+    if "ai" in names:
+        notes.insert(0, "AI decisions were made blind (no ticker, date or price level shown)." if args.blind
+                     else "AI saw real tickers and dates (--no-blind), so it may have recalled what happened next.")
+    if args.every > 1:
+        notes.append(f"Decisions and stop-loss checks ran every {args.every} trading days.")
+    meta = {"symbols": s.symbols, "start": str(days[0].date()), "end": str(days[-1].date()), "days": len(days),
+            "starting_cash": s.starting_cash, "every": args.every, "notes": notes}
+    report = out / "backtest_report.html"
+    report.write_text(build_report(table, results, meta))
+    print(f"Report: {report.resolve()}  (open it in a browser)")
+
 
 def main() -> None:
     ap = argparse.ArgumentParser(prog="paper_bot", description="AI paper-trading bot (no real money)")

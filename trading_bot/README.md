@@ -79,6 +79,10 @@ python -m paper_bot backtest AAPL MSFT NVDA SPY --start 2026-01-02 --strategies 
 ```
 
 - **Output**: a table of return, max drawdown, Sharpe, trade count and win rate. Daily equity curves go to `state/backtest_equity.csv` and every trade to `state/backtest_trades.csv`.
+- **Report**: `state/backtest_report.html` is one self-contained page, works offline, and opens in any browser. It has
+  the results table, an account-value chart with the $100K start marked, a drawdown chart, a hover crosshair (or arrow
+  keys) that reads every strategy on a given day, and the full daily data table. Each strategy keeps the same color in
+  every report: Claude blue, rules orange, buy-and-hold aqua. It follows your system's light or dark mode.
 - **Cost guard**: it prints how many Claude calls it will make (days × tickers ÷ `--every`) and a rough price, and refuses more than 20 calls without `--yes`. `--every 5` decides weekly and cuts cost five-fold. Answers are cached in `state/backtest_ai_cache.jsonl`, so re-running the same backtest is free.
 - **Blind mode (on by default)**: Claude's training data covers past markets, so asking about "AAPL on 2026-03-02" lets it remember what happened next. The backtest shows it `STOCK_1` with no date, and prices rescaled so the latest close is 100. `--no-blind` turns this off, but expect inflated AI results if you do.
 - **No peeking**: each simulated day sees only bars up to that day.
