@@ -17,7 +17,14 @@ from .risk import size_order, stop_loss_order
 BarsFn = Callable[[str, str, str], pd.DataFrame]
 
 
-def run_cycle(settings: Settings, brain: Brain, broker: PaperBroker, bars_fn: BarsFn = fetch_bars) -> list[dict[str, Any]]:
+def run_cycle(
+    settings: Settings,
+    brain: Brain,
+    broker: PaperBroker,
+    bars_fn: BarsFn = fetch_bars,
+    persist: bool = True,
+) -> list[dict[str, Any]]:
+    """Run one cycle. persist=False (used by the backtester) skips saving state and the decision log."""
     results: list[dict[str, Any]] = []
     snaps: dict[str, dict[str, Any]] = {}
 
@@ -71,8 +78,9 @@ def run_cycle(settings: Settings, brain: Brain, broker: PaperBroker, bars_fn: Ba
             record.update(status="rejected", detail=str(exc))
         results.append(record)
 
-    broker.save()
-    _log(settings, results, broker, prices)
+    if persist:
+        broker.save()
+        _log(settings, results, broker, prices)
     return results
 
 

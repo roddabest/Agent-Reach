@@ -6,6 +6,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 
 
 @dataclass
@@ -27,8 +28,17 @@ class Portfolio:
 
 
 class PaperBroker:
-    def __init__(self, state_path: Path, starting_cash: float, commission: float = 0.0, slippage_pct: float = 0.0):
+    def __init__(
+        self,
+        state_path: Path,
+        starting_cash: float,
+        commission: float = 0.0,
+        slippage_pct: float = 0.0,
+        clock: Callable[[], datetime] | None = None,
+    ):
         self.state_path = Path(state_path)
+        # The backtester swaps in a simulated clock; live runs use real UTC time.
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.commission = commission
         self.slippage_pct = slippage_pct
         self.portfolio = self._load(starting_cash)
@@ -57,7 +67,7 @@ class PaperBroker:
 
     # ---- orders ------------------------------------------------------
     def trades_today(self) -> int:
-        today = datetime.now(timezone.utc).date().isoformat()
+        today = self.clock().date().isoformat()
         return sum(1 for t in self.portfolio.trades if t["time"].startswith(today))
 
     def buy(self, symbol: str, qty: int, price: float, reason: str = "") -> dict:
@@ -91,7 +101,7 @@ class PaperBroker:
 
     def _record(self, side: str, symbol: str, qty: int, fill: float, reason: str, **extra) -> dict:
         trade = {
-            "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "time": self.clock().isoformat(timespec="seconds"),
             "side": side,
             "symbol": symbol,
             "qty": qty,

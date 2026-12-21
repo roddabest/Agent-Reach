@@ -39,10 +39,37 @@ python -m paper_bot run --rules             # no-AI moving-average baseline (no 
 python -m paper_bot run --loop              # repeat every 24h (--interval seconds to change)
 python -m paper_bot status                  # cash, equity, P&L, positions
 python -m paper_bot reset                   # start over at $100,000
+python -m paper_bot backtest --start 2026-01-02   # see Backtest below
 ```
 
 Daily bars only change once a day, so run it once per trading day, after the 4pm ET close.
 Use `--state-dir` to run the AI and the `--rules` baseline in separate accounts and compare them.
+
+## Backtest
+
+The backtest replays past trading days through the same cycle the live bot runs (same stop-loss, same risk limits,
+same fills), with one account per strategy, all starting with $100,000:
+
+| Strategy | What it does |
+|---|---|
+| `ai` | Claude makes the calls (costs API calls) |
+| `rules` | The no-AI 20/50-day moving-average baseline |
+| `hold` | Equal dollars in every ticker on day one, never trades |
+
+```bash
+python -m paper_bot backtest AAPL MSFT NVDA SPY --start 2026-01-02                      # rules vs hold (free)
+python -m paper_bot backtest AAPL MSFT NVDA SPY --start 2026-01-02 --strategies ai,rules,hold --every 5 --yes
+```
+
+- **Output**: a table of return, max drawdown, Sharpe, trade count and win rate. Daily equity curves go to `state/backtest_equity.csv` and every trade to `state/backtest_trades.csv`.
+- **Cost guard**: it prints how many Claude calls it will make (days × tickers ÷ `--every`) and a rough price, and refuses more than 20 calls without `--yes`. `--every 5` decides weekly and cuts cost five-fold. Answers are cached in `state/backtest_ai_cache.jsonl`, so re-running the same backtest is free.
+- **Blind mode (on by default)**: Claude's training data covers past markets, so asking about "AAPL on 2026-03-02" lets it remember what happened next. The backtest shows it `STOCK_1` with no date, and prices rescaled so the latest close is 100. `--no-blind` turns this off, but expect inflated AI results if you do.
+- **No peeking**: each simulated day sees only bars up to that day.
+- **Fails loudly**: if a Claude call fails (for example, no API key), the backtest stops rather than counting the failure as a hold.
+
+Limits worth knowing: fills happen at that day's close with 5 bps of slippage, so there's no gap risk overnight. Dividends are
+folded into adjusted prices. With `--every N`, the stop-loss is also only checked every N days. A backtest only covers one
+stretch of history, so try a couple of different date ranges before trusting a winner.
 
 ## Cost
 
@@ -56,6 +83,5 @@ cd trading_bot && python -m pytest tests -q
 
 ## Next steps
 
-- Backtest: replay past bars through the same `run_cycle` to compare AI against rules against buy-and-hold.
 - News and sentiment input (for example via Claude's web search tool) so the AI isn't working from price alone.
 - An Alpaca paper-account broker so orders go through a real paper API and real market hours.

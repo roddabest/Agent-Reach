@@ -1,10 +1,12 @@
-"""CLI: python -m paper_bot run | status | reset   (run from the trading_bot/ folder)."""
+"""CLI: python -m paper_bot run | status | reset | backtest   (run from the trading_bot/ folder)."""
 
 from __future__ import annotations
 
 import argparse
 import time
 from pathlib import Path
+
+import pandas as pd
 
 from .brain import ClaudeBrain, RuleBrain
 from .broker import PaperBroker
@@ -81,6 +83,58 @@ def cmd_reset(args: argparse.Namespace) -> None:
     print(f"Reset paper account to ${s.starting_cash:,.2f}")
 
 
+def cmd_backtest(args: argparse.Namespace) -> None:
+    from .backtest import (BlindBrain, CachingBrain, estimate_ai_calls, load_history,
+                           run_backtest, trading_days)
+
+    s = _settings(args)
+    names = [n.strip() for n in args.strategies.split(",") if n.strip()]
+    unknown = set(names) - {"ai", "rules", "hold"}
+    if unknown:
+        raise SystemExit(f"Unknown strategies: {', '.join(sorted(unknown))} (choose from ai, rules, hold)")
+
+    print(f"Downloading history for {', '.join(s.symbols)} ...")
+    history = load_history(s.symbols, args.start, args.end)
+    days = trading_days(history, args.start, args.end)
+    if len(days) < 2:
+        raise SystemExit("Fewer than 2 trading days in that range.")
+    print(f"{len(days)} trading days: {days[0].date()} to {days[-1].date()}, deciding every {args.every} day(s)")
+
+    strategies = {}
+    cache = None
+    for n in names:
+        if n == "hold":
+            strategies[n] = None
+        elif n == "rules":
+            strategies[n] = RuleBrain()
+        else:
+            calls = estimate_ai_calls(len(days), len(s.symbols), args.every)
+            print(f"AI strategy: up to {calls} Claude calls with {s.model} (rough guess ~$0.03 each, "
+                  f"~${calls * 0.03:.2f} total; answers already cached are free)")
+            if calls > 20 and not args.yes:
+                raise SystemExit("Re-run with --yes to spend that, or use --every N / fewer days / fewer tickers.")
+            tag = f"{s.model}|{s.effort}|{'blind' if args.blind else 'named'}"
+            cache = CachingBrain(ClaudeBrain(s.model, s.effort), Path(args.state_dir) / "backtest_ai_cache.jsonl", tag)
+            strategies[n] = BlindBrain(cache, s.symbols) if args.blind else cache
+
+    try:
+        table, results = run_backtest(s, history, days, strategies, args.every)
+    except RuntimeError as exc:
+        raise SystemExit(f"Backtest stopped: {exc}")
+    print()
+    print(table.to_string())
+    if cache:
+        print(f"\nClaude calls made: {cache.calls}, answered from cache: {cache.hits}")
+        if not args.blind:
+            print("Warning: --no-blind shows Claude real tickers and dates, which it may remember. Expect optimistic AI results.")
+
+    out = Path(args.state_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame({r.name: r.equity for r in results}).to_csv(out / "backtest_equity.csv", index_label="date")
+    pd.DataFrame([{**t, "strategy": r.name} for r in results for t in r.trades]).to_csv(out / "backtest_trades.csv", index=False)
+    print(f"Equity curves: {out / 'backtest_equity.csv'}\nTrades: {out / 'backtest_trades.csv'}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="paper_bot", description="AI paper-trading bot (no real money)")
     ap.add_argument("--state-dir", default="state", help="where portfolio.json and decisions.jsonl live")
@@ -101,6 +155,18 @@ def main() -> None:
     rs = sub.add_parser("reset", help="wipe the paper account")
     rs.add_argument("symbols", nargs="*")
     rs.set_defaults(func=cmd_reset)
+
+    bt = sub.add_parser("backtest", help="replay past days and compare strategies")
+    bt.add_argument("symbols", nargs="*")
+    bt.add_argument("--start", required=True, help="first day, YYYY-MM-DD")
+    bt.add_argument("--end", default=pd.Timestamp.today().date().isoformat(), help="last day (default: today)")
+    bt.add_argument("--strategies", default="rules,hold", help="comma list of ai, rules, hold (default: rules,hold)")
+    bt.add_argument("--every", type=int, default=1, help="decide every N trading days (5 = weekly) to cut AI cost")
+    bt.add_argument("--model", help="Claude model id (default: claude-opus-5-5)")
+    bt.add_argument("--no-blind", dest="blind", action="store_false",
+                    help="show Claude real tickers and dates (it may remember them, which inflates results)")
+    bt.add_argument("--yes", action="store_true", help="allow more than 20 Claude calls")
+    bt.set_defaults(func=cmd_backtest)
 
     args = ap.parse_args()
     args.func(args)
