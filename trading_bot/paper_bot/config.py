@@ -26,6 +26,11 @@ class Settings:
     model: str = DEFAULT_MODEL
     effort: str = "medium"
 
+    # News (live runs only; the backtester never uses it, because past headlines aren't available)
+    news_enabled: bool = True
+    news_limit: int = 8
+    news_max_age_days: int = 7
+
     # Data
     history_period: str = "6mo"
     bar_interval: str = "1d"

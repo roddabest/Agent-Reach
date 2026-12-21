@@ -13,6 +13,7 @@ from .broker import PaperBroker
 from .bot import run_cycle
 from .config import Settings
 from .data import fetch_bars
+from .news import fetch_news
 
 
 def _settings(args: argparse.Namespace) -> Settings:
@@ -33,13 +34,17 @@ def _broker(s: Settings) -> PaperBroker:
 def cmd_run(args: argparse.Namespace) -> None:
     s = _settings(args)
     brain = RuleBrain() if args.rules else ClaudeBrain(s.model, s.effort)
+    use_news = s.news_enabled and not args.no_news and not args.rules  # the rules baseline can't read news
+    news_fn = (lambda sym: fetch_news(sym, s.news_limit, s.news_max_age_days)) if use_news else None
     while True:
         broker = _broker(s)
-        for r in run_cycle(s, brain, broker):
+        for r in run_cycle(s, brain, broker, news_fn=news_fn):
             d = r.get("decision") or {}
             line = f"{r['symbol']:<6} {r.get('status', ''):<9} {d.get('action', '-'):<5}"
             if "confidence" in d:
                 line += f" conf={d['confidence']:.2f}"
+            if "headlines" in r:
+                line += f" news={r['headlines']}"
             if r.get("trade"):
                 t = r["trade"]
                 line += f"  -> {t['side']} {t['qty']} @ {t['price']:.2f}"
@@ -144,6 +149,7 @@ def main() -> None:
     r.add_argument("symbols", nargs="*", help="tickers, e.g. AAPL MSFT (default: config list)")
     r.add_argument("--rules", action="store_true", help="use the no-AI moving-average baseline")
     r.add_argument("--model", help="Claude model id (default: claude-opus-5-5)")
+    r.add_argument("--no-news", action="store_true", help="decide from prices only, without headlines")
     r.add_argument("--loop", action="store_true", help="keep running every --interval seconds")
     r.add_argument("--interval", type=int, default=24 * 3600)
     r.set_defaults(func=cmd_run)

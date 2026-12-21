@@ -73,7 +73,8 @@ class BlindBrain:
 
     def decide(self, snap: dict[str, Any], position: dict[str, Any] | None, account: dict[str, Any]) -> Decision:
         scale = 100.0 / snap["last_close"]
-        blind = {k: v for k, v in snap.items() if k != "as_of"}
+        # Headlines would name the company and the date, so they're dropped too.
+        blind = {k: v for k, v in snap.items() if k not in ("as_of", "recent_headlines", "news_error")}
         blind["symbol"] = self.aliases.get(snap["symbol"], "STOCK")
         for k in PRICE_FIELDS:
             if blind.get(k) is not None:

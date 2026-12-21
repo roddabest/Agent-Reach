@@ -15,6 +15,7 @@ from .data import fetch_bars, snapshot
 from .risk import size_order, stop_loss_order
 
 BarsFn = Callable[[str, str, str], pd.DataFrame]
+NewsFn = Callable[[str], list[dict[str, Any]]]
 
 
 def run_cycle(
@@ -23,8 +24,13 @@ def run_cycle(
     broker: PaperBroker,
     bars_fn: BarsFn = fetch_bars,
     persist: bool = True,
+    news_fn: NewsFn | None = None,
 ) -> list[dict[str, Any]]:
-    """Run one cycle. persist=False (used by the backtester) skips saving state and the decision log."""
+    """Run one cycle.
+
+    persist=False (used by the backtester) skips saving state and the decision log.
+    news_fn, when given, adds recent headlines to each snapshot; a news failure never blocks a decision.
+    """
     results: list[dict[str, Any]] = []
     snaps: dict[str, dict[str, Any]] = {}
 
@@ -33,6 +39,13 @@ def run_cycle(
             snaps[symbol] = snapshot(symbol, bars_fn(symbol, settings.history_period, settings.bar_interval))
         except Exception as exc:  # one bad ticker shouldn't stop the cycle
             results.append({"symbol": symbol, "status": "error", "detail": f"data: {exc}"})
+            continue
+        if news_fn:
+            try:
+                snaps[symbol]["recent_headlines"] = news_fn(symbol)
+            except Exception as exc:
+                snaps[symbol]["recent_headlines"] = []
+                snaps[symbol]["news_error"] = str(exc)[:200]
 
     prices = {s: snap["last_close"] for s, snap in snaps.items()}
 
@@ -42,6 +55,8 @@ def run_cycle(
         pos = pf.positions.get(symbol)
         held = pos.qty if pos else 0
         record: dict[str, Any] = {"symbol": symbol, "price": price}
+        if "recent_headlines" in snap:
+            record["headlines"] = len(snap["recent_headlines"])
 
         # 1. Stop-loss runs before (and regardless of) the AI.
         order = stop_loss_order(settings, symbol, price, held, pos.avg_price) if pos else None
