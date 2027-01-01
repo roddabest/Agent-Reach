@@ -11,7 +11,7 @@ It is a standalone experiment and has nothing to do with the Agent Reach package
 Yahoo Finance daily bars + headlines ─► snapshot ─► stop-loss check ─► Claude decides ─► risk limits ─► paper fill ─► log
 ```
 
-1. **Data** (`data.py`): about 6 months of daily bars per ticker, condensed into returns, SMA20/50, RSI, volatility and volume.
+1. **Data** (`data.py`): about 2 years of daily bars per ticker, condensed into returns, SMA 20/50/200, RSI(14), RSI(2), yesterday's high, ATR(14), volatility and volume.
    **News** (`news.py`): up to 8 headlines per stock from the last 7 days (title, short summary, source, time),
    also from Yahoo Finance and also free. If the news feed fails, the bot still decides from prices.
 2. **Stop-loss** (`risk.py`): if a position is down 8% from cost, it gets sold before the AI is even asked.
@@ -100,10 +100,16 @@ same fills), with one account per strategy, all starting with $100,000:
 |---|---|
 | `ai` | Claude makes the calls (costs API calls) |
 | `rules` | The no-AI 20/50-day moving-average baseline |
+| `rsi2` | Larry Connors-style dip buying: buy when the 2-day RSI is under 10 and the price is above its 200-day average; sell when the RSI tops 70 or the close beats yesterday's high |
+| `trend200` | Own the stock while it closes above its 200-day average (adding up to the position limit), sell when it closes below |
 | `hold` | Equal dollars in every ticker on day one, never trades |
+
+`rsi2` and `trend200` come from strategies that several backtest channels on YouTube describe. They're here as
+benchmarks: if Claude can't beat them, it isn't adding anything.
 
 ```bash
 python -m paper_bot backtest AAPL MSFT NVDA SPY --start 2026-01-02                      # rules vs hold (free)
+python -m paper_bot backtest --start 2022-01-03 --strategies rules,rsi2,trend200,hold  # every free baseline
 python -m paper_bot backtest AAPL MSFT NVDA SPY --start 2026-01-02 --strategies ai,rules,hold --every 5 --yes
 ```
 
@@ -111,7 +117,8 @@ python -m paper_bot backtest AAPL MSFT NVDA SPY --start 2026-01-02 --strategies 
 - **Report**: `state/backtest_report.html` is one self-contained page, works offline, and opens in any browser. It has
   the results table, an account-value chart with the $100K start marked, a drawdown chart, a hover crosshair (or arrow
   keys) that reads every strategy on a given day, and the full daily data table. Each strategy keeps the same color in
-  every report: Claude blue, rules orange, buy-and-hold aqua. It follows your system's light or dark mode.
+  every report: Claude blue, rules orange, buy-and-hold aqua, RSI(2) yellow, 200-day trend pink. With more than three
+  strategies, use the legend, hover readout or data table to tell close lines apart. It follows your system's light or dark mode.
 - **Cost guard**: it prints how many Claude calls it will make (days × tickers ÷ `--every`) and a rough price, and refuses more than 20 calls without `--yes`. `--every 5` decides weekly and cuts cost five-fold. Answers are cached in `state/backtest_ai_cache.jsonl`, so re-running the same backtest is free.
 - **Blind mode (on by default)**: Claude's training data covers past markets, so asking about "AAPL on 2026-03-02" lets it remember what happened next. The backtest shows it `STOCK_1` with no date, and prices rescaled so the latest close is 100. `--no-blind` turns this off, but expect inflated AI results if you do.
 - **No peeking**: each simulated day sees only bars up to that day.
@@ -119,7 +126,9 @@ python -m paper_bot backtest AAPL MSFT NVDA SPY --start 2026-01-02 --strategies 
 
 Limits worth knowing: fills happen at that day's close with 5 bps of slippage, so there's no gap risk overnight. Dividends are
 folded into adjusted prices. With `--every N`, the stop-loss is also only checked every N days. A backtest only covers one
-stretch of history, so try a couple of different date ranges before trusting a winner.
+stretch of history, so try a couple of different date ranges before trusting a winner. The bot's own guardrails apply to
+every strategy, so results differ from the YouTube versions: each buy is capped at 10% of equity (so `rsi2` is never
+more than a fraction invested), positions at 20%, and the 8% stop-loss can cut a dip-buying trade before it bounces.
 
 ## Cost
 

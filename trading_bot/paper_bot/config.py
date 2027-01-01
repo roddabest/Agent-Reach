@@ -32,7 +32,7 @@ class Settings:
     news_max_age_days: int = 7
 
     # Data
-    history_period: str = "6mo"
+    history_period: str = "2y"   # 200-day average needs ~10 months of bars
     bar_interval: str = "1d"
 
     # Files

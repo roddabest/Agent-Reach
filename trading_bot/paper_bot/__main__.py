@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .brain import ClaudeBrain, RuleBrain
+from .brain import ClaudeBrain, RSI2Brain, RuleBrain, Trend200Brain
 from .broker import PaperBroker
 from .bot import run_cycle
 from .config import Settings
@@ -114,9 +114,11 @@ def cmd_backtest(args: argparse.Namespace) -> None:
 
     s = _settings(args)
     names = [n.strip() for n in args.strategies.split(",") if n.strip()]
-    unknown = set(names) - {"ai", "rules", "hold"}
+    baselines = {"rules": RuleBrain, "rsi2": RSI2Brain, "trend200": Trend200Brain}
+    unknown = set(names) - {"ai", "hold", *baselines}
     if unknown:
-        raise SystemExit(f"Unknown strategies: {', '.join(sorted(unknown))} (choose from ai, rules, hold)")
+        raise SystemExit(f"Unknown strategies: {', '.join(sorted(unknown))} "
+                         f"(choose from ai, {', '.join(baselines)}, hold)")
 
     print(f"Downloading history for {', '.join(s.symbols)} ...")
     history = load_history(s.symbols, args.start, args.end)
@@ -130,8 +132,8 @@ def cmd_backtest(args: argparse.Namespace) -> None:
     for n in names:
         if n == "hold":
             strategies[n] = None
-        elif n == "rules":
-            strategies[n] = RuleBrain()
+        elif n in baselines:
+            strategies[n] = baselines[n]()
         else:
             calls = estimate_ai_calls(len(days), len(s.symbols), args.every)
             print(f"AI strategy: up to {calls} Claude calls with {s.model} (rough guess ~$0.03 each, "
@@ -206,7 +208,7 @@ def main() -> None:
     bt.add_argument("symbols", nargs="*")
     bt.add_argument("--start", required=True, help="first day, YYYY-MM-DD")
     bt.add_argument("--end", default=pd.Timestamp.today().date().isoformat(), help="last day (default: today)")
-    bt.add_argument("--strategies", default="rules,hold", help="comma list of ai, rules, hold (default: rules,hold)")
+    bt.add_argument("--strategies", default="rules,hold", help="comma list of ai, rules, rsi2, trend200, hold (default: rules,hold)")
     bt.add_argument("--every", type=int, default=1, help="decide every N trading days (5 = weekly) to cut AI cost")
     bt.add_argument("--model", help="Claude model id (default: claude-opus-5-5)")
     bt.add_argument("--no-blind", dest="blind", action="store_false",

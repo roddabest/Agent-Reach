@@ -13,11 +13,15 @@ from typing import Any, Sequence
 import pandas as pd
 
 # Color follows the strategy, never its position in the list: a run without "ai" keeps rules orange.
-# These are the first three categorical slots of the validated default palette (all-pairs safe).
+# Slots 1-3 of the validated default palette are safe in any combination. Slots 4-5 (yellow, magenta) are
+# not safe next to every other slot, so runs with more than three strategies rely on the end-of-line labels
+# and the table view to tell lines apart.
 SERIES = {
     "ai": {"label": "Claude (AI)", "slot": 1},
     "rules": {"label": "Rules (SMA 20/50)", "slot": 2},
     "hold": {"label": "Buy and hold", "slot": 3},
+    "rsi2": {"label": "RSI(2) dip buying", "slot": 4},
+    "trend200": {"label": "200-day trend", "slot": 5},
 }
 
 METRIC_COLUMNS = [
@@ -42,7 +46,7 @@ def build_report(table: pd.DataFrame, results: Sequence[Any], meta: dict[str, An
     drawdown = (curves / curves.cummax() - 1) * 100
     series = [
         {"key": name, "label": SERIES.get(name, {"label": name})["label"],
-         "slot": SERIES.get(name, {"slot": 4})["slot"]}
+         "slot": SERIES.get(name, {"slot": 6})["slot"]}
         for name in curves.columns
     ]
     data = {
@@ -56,7 +60,7 @@ def build_report(table: pd.DataFrame, results: Sequence[Any], meta: dict[str, An
     rows = []
     for name in table.index:
         label = SERIES.get(name, {"label": name})["label"]
-        slot = SERIES.get(name, {"slot": 4})["slot"]
+        slot = SERIES.get(name, {"slot": 6})["slot"]
         cells = "".join(f"<td>{html.escape(_fmt(table.loc[name, k], f))}</td>" for k, _, f in METRIC_COLUMNS)
         rows.append(f'<tr><th scope="row"><span class="key" style="background:var(--series-{slot})"></span>'
                     f"{html.escape(label)}</th>{cells}</tr>")
@@ -87,21 +91,21 @@ TEMPLATE = r"""<!DOCTYPE html>
   color-scheme: light;
   --page: #f9f9f9; --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666;
   --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
-  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600; --series-5: #ee7fac; --series-6: #008a17;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .viz-root {
     color-scheme: dark;
     --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
     --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
-    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b; --series-6: #0aac23;
   }
 }
 :root[data-theme="dark"] .viz-root {
   color-scheme: dark;
   --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
   --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
-  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b; --series-6: #0aac23;
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
@@ -246,12 +250,17 @@ function lineChart({ id, values, height, yFmt, tipFmt, endFmt, ref, yMaxAtZero }
   el("line", { x1: M.left, x2: M.left + iw, y1: M.top + ih, y2: M.top + ih, stroke: "var(--axis)", "stroke-width": 1 }, svg);
 
   // X ticks: about six evenly spaced dates
+  // Over a year of data: every label is "Mon YYYY". Shorter: "Mon D", naming the year when it changes.
   const xCount = Math.min(6, n);
+  const longSpan = (dates[n - 1] - dates[0]) > 366 * 864e5;
+  let lastYear = null;
   for (let k = 0; k < xCount; k++) {
     const i = Math.round((k / Math.max(1, xCount - 1)) * (n - 1));
     const anchor = k === 0 ? "start" : k === xCount - 1 ? "end" : "middle";
+    const year = dates[i].getFullYear();
     el("text", { x: x(i), y: H - 8, "text-anchor": anchor, class: "tick" }, svg)
-      .textContent = fmtDate(dates[i], k === 0 || dates[i].getMonth() === 0 ? { month: "short", day: "numeric", year: "numeric" } : { month: "short", day: "numeric" });
+      .textContent = longSpan ? fmtDate(dates[i], { month: "short", year: "numeric" }) : fmtDate(dates[i], year !== lastYear ? { month: "short", day: "numeric", year: "numeric" } : { month: "short", day: "numeric" });
+    lastYear = year;
   }
 
   // Reference line: over the grid, under the data lines

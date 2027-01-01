@@ -106,3 +106,49 @@ class RuleBrain:
         if sma20 < sma50 and position:
             return Decision(action="sell", size_pct=100, confidence=0.7, reasoning=f"SMA20 {sma20} < SMA50 {sma50}: downtrend.")
         return HOLD.model_copy(update={"reasoning": "No crossover signal."})
+
+
+class RSI2Brain:
+    """No-AI baseline: Larry Connors-style short-term dip buying.
+
+    Buy when the stock is above its 200-day average (long-term uptrend) and the 2-day RSI is below
+    `entry` (a sharp short-term drop). Sell when the 2-day RSI climbs above `exit_rsi`, or the close
+    ends above yesterday's high. Several backtest videos found this "close above yesterday's high"
+    exit worked better than waiting for the RSI alone.
+    """
+
+    def __init__(self, entry: float = 10, exit_rsi: float = 70):
+        self.entry = entry
+        self.exit_rsi = exit_rsi
+
+    def decide(self, snap: dict[str, Any], position: dict[str, Any] | None, account: dict[str, Any]) -> Decision:
+        close, sma200, rsi2, prev_high = snap.get("last_close"), snap.get("sma_200"), snap.get("rsi_2"), snap.get("prev_high")
+        if position:
+            if rsi2 is not None and rsi2 > self.exit_rsi:
+                return Decision(action="sell", size_pct=100, confidence=0.7, reasoning=f"RSI(2) {rsi2} > {self.exit_rsi}: bounce done.")
+            if prev_high is not None and close > prev_high:
+                return Decision(action="sell", size_pct=100, confidence=0.7, reasoning=f"Close {close} > yesterday's high {prev_high}.")
+            return HOLD.model_copy(update={"reasoning": "Waiting for the bounce."})
+        if sma200 is None or rsi2 is None:
+            return HOLD.model_copy(update={"reasoning": "Not enough history for a 200-day average."})
+        if close > sma200 and rsi2 < self.entry:
+            return Decision(action="buy", size_pct=100, confidence=0.7,
+                            reasoning=f"Above SMA200 {sma200} and RSI(2) {rsi2} < {self.entry}: dip in an uptrend.")
+        return HOLD.model_copy(update={"reasoning": "No dip in an uptrend."})
+
+
+class Trend200Brain:
+    """No-AI baseline: own the stock while it closes above its 200-day average, sell when it closes below.
+
+    Adds up to the position limit (one max-size trade per day) while the trend holds.
+    """
+
+    def decide(self, snap: dict[str, Any], position: dict[str, Any] | None, account: dict[str, Any]) -> Decision:
+        close, sma200 = snap.get("last_close"), snap.get("sma_200")
+        if sma200 is None:
+            return HOLD.model_copy(update={"reasoning": "Not enough history for a 200-day average."})
+        if close < sma200 and position:
+            return Decision(action="sell", size_pct=100, confidence=0.7, reasoning=f"Close {close} < SMA200 {sma200}: trend broke.")
+        if close > sma200 and (not position or position["pct_of_equity"] < account["max_position_pct_of_equity"] - 1):
+            return Decision(action="buy", size_pct=100, confidence=0.7, reasoning=f"Close {close} > SMA200 {sma200}: uptrend.")
+        return HOLD.model_copy(update={"reasoning": "Trend unchanged."})

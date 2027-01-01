@@ -3,6 +3,8 @@
 Strategies:
   ai    - Claude decides (costs API calls; see estimate_ai_calls)
   rules - the no-AI 20/50-day moving-average baseline
+  rsi2  - Connors-style dip buying: RSI(2) under 10 above the 200-day average (see brain.RSI2Brain)
+  trend200 - hold while above the 200-day average, sell below it (see brain.Trend200Brain)
   hold  - buy-and-hold: equal dollars in every ticker on day one, never trade
 
 Every strategy starts with the same cash and runs on the same days.
@@ -26,12 +28,12 @@ from .broker import PaperBroker
 from .bot import run_cycle
 from .config import Settings
 
-PRICE_FIELDS = ("last_close", "sma_20", "sma_50", "high_20d", "low_20d")
+PRICE_FIELDS = ("last_close", "sma_20", "sma_50", "sma_200", "high_20d", "low_20d", "prev_high", "atr_14")
 
 
 # ---- data ---------------------------------------------------------------
 
-def load_history(symbols: list[str], start: str, end: str, warmup_days: int = 120) -> dict[str, pd.DataFrame]:
+def load_history(symbols: list[str], start: str, end: str, warmup_days: int = 300) -> dict[str, pd.DataFrame]:
     """Download daily bars from (start - warmup) to end so indicators are ready on day one."""
     import yfinance as yf
 
