@@ -80,3 +80,8 @@ warn_unused_ignores = true
 check_untyped_defs = true
 ignore_missing_imports = true
 exclude = ["^tests/"]
+
+[tool.pytest.ini_options]
+# Root `pytest` runs the agent_reach suite only. trading_bot/ is a standalone project with its
+# own dependencies; run its tests from inside it: cd trading_bot && python -m pytest tests
+testpaths = ["tests"]
